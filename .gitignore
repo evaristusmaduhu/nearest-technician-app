@@ -3,3 +3,5 @@ tools/composer.phar
 laravel_api.zip
 laravel_api/.env
 laravel_api/vendor/
+.deploy/*.tar.gz
+.deploy/latest_laravel_archive.txt

@@ -49,7 +49,7 @@ class PortalController extends Controller
                 ->onlyInput('email');
         }
 
-        if (! in_array(Auth::user()?->role, ['admin', 'dispatcher', 'technician'], true)) {
+        if (! in_array(Auth::user()?->role, ['super_admin', 'admin', 'support', 'dispatcher', 'technician'], true)) {
             Auth::logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
@@ -208,6 +208,7 @@ class PortalController extends Controller
 
         $technician->update([
             'available' => (bool) $data['available'],
+            'availability_status' => (bool) $data['available'] ? 'ONLINE' : 'OFFLINE',
             'last_seen_at' => now(),
         ]);
 
@@ -231,6 +232,7 @@ class PortalController extends Controller
                 ? ($reason !== '' ? $reason : 'Client requests blocked by admin.')
                 : null,
             'available' => $blocked ? false : $technician->available,
+            'availability_status' => $blocked ? 'OFFLINE' : $technician->availability_status,
         ]);
 
         return redirect()->route('dispatch')->with('status', $blocked
@@ -255,6 +257,7 @@ class PortalController extends Controller
             'registration_reviewed_at' => now(),
             'registration_reviewed_by' => $request->user()->id,
             'available' => $approved,
+            'availability_status' => $approved ? 'ONLINE' : 'OFFLINE',
             'last_seen_at' => $approved ? now() : $technician->last_seen_at,
         ]);
 
@@ -292,6 +295,7 @@ class PortalController extends Controller
             'client_requests_blocked' => false,
             'client_requests_blocked_reason' => null,
             'available' => true,
+            'availability_status' => 'ONLINE',
             'last_seen_at' => now(),
         ]);
 
@@ -431,6 +435,7 @@ class PortalController extends Controller
 
         $technician->update([
             'available' => (bool) $data['available'],
+            'availability_status' => (bool) $data['available'] ? 'ONLINE' : 'OFFLINE',
             'last_seen_at' => now(),
         ]);
 
@@ -537,11 +542,11 @@ class PortalController extends Controller
             'blocked_at' => $blocked ? now() : null,
         ]);
 
-        if ($user->role === 'technician') {
+        if (in_array($user->role, ['technician', 'fundi'], true)) {
             $query = Technician::where('user_id', $user->id)
                 ->orWhere('email', $user->email);
             if ($blocked) {
-                $query->update(['available' => false]);
+                $query->update(['available' => false, 'availability_status' => 'OFFLINE']);
             }
         }
 
@@ -574,17 +579,17 @@ class PortalController extends Controller
      */
     private function roles(): array
     {
-        return ['admin', 'dispatcher', 'client', 'technician'];
+        return ['super_admin', 'admin', 'support', 'dispatcher', 'client', 'customer', 'technician', 'fundi'];
     }
 
     private function ensurePortalAccess(): void
     {
-        abort_unless(in_array(Auth::user()?->role, ['admin', 'dispatcher'], true), 403);
+        abort_unless(in_array(Auth::user()?->role, ['super_admin', 'admin', 'support', 'dispatcher'], true), 403);
     }
 
     private function ensureAdmin(): void
     {
-        abort_unless(Auth::user()?->role === 'admin', 403);
+        abort_unless(in_array(Auth::user()?->role, ['super_admin', 'admin'], true), 403);
     }
 
     private function sendPortalPush(PushNotificationService $push, User $user, array $notification, array $data): bool
@@ -651,13 +656,13 @@ class PortalController extends Controller
 
     private function landingRouteFor(?User $user): string
     {
-        return $user?->role === 'technician' ? 'technician.dashboard' : 'dispatch';
+        return in_array($user?->role, ['technician', 'fundi'], true) ? 'technician.dashboard' : 'dispatch';
     }
 
     private function currentTechnician(): ?Technician
     {
         $user = Auth::user();
-        if (! $user || $user->role !== 'technician') {
+        if (! $user || ! in_array($user->role, ['technician', 'fundi'], true)) {
             return null;
         }
 
@@ -668,7 +673,7 @@ class PortalController extends Controller
 
     private function syncTechnicianProfile(User $user, ?string $plainPassword = null): void
     {
-        if ($user->role !== 'technician') {
+        if (! in_array($user->role, ['technician', 'fundi'], true)) {
             Technician::where('user_id', $user->id)->update(['user_id' => null]);
 
             return;
@@ -681,6 +686,8 @@ class PortalController extends Controller
             'phone' => $user->phone,
             'email' => $user->email,
             'available' => true,
+            'availability_status' => 'ONLINE',
+            'verification_status' => 'APPROVED',
             'client_requests_blocked' => false,
             'client_requests_blocked_reason' => null,
             'registration_review_status' => 'approved',

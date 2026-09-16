@@ -1,16 +1,26 @@
-# nearest_technician_app
+# Fundi / Nearest Technician Flutter App
 
-A new Flutter project.
+This is the existing Flutter client for the Fundi marketplace. It consumes the Laravel API in `../laravel_api` and should not be replaced with a separate app.
 
-## Getting Started
+Run locally:
 
-This project is a starting point for a Flutter application.
+```bash
+flutter pub get
+flutter run --dart-define=SERVER_URL=http://127.0.0.1:8000
+```
 
-A few resources to get you started if this is your first Flutter project:
+Analyze and test:
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+```bash
+dart format .
+flutter analyze
+flutter test
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Build production Android:
+
+```bash
+flutter build appbundle --release --dart-define=SERVER_URL=https://nt.vigourtech.net
+```
+
+The default production server URL is `https://nt.vigourtech.net`, but release and staging builds should pass the intended `SERVER_URL` explicitly.

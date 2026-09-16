@@ -40,9 +40,18 @@ class TechnicianApiController extends Controller
 
     public function health(): JsonResponse
     {
+        $database = 'ok';
+        try {
+            DB::select('select 1');
+        } catch (Throwable) {
+            $database = 'unavailable';
+        }
+
         return response()->json([
             'ok' => true,
-            'database' => config('database.default'),
+            'status' => $database === 'ok' ? 'ok' : 'degraded',
+            'database' => $database,
+            'version' => config('app.version', '1.0.0'),
             'firebasePush' => $this->push->configured(),
             'smsProvider' => $this->settings->smsProvider(),
             'beemOtp' => $this->beemOtp->configured(),
@@ -191,6 +200,7 @@ class TechnicianApiController extends Controller
             $technicianAttributes = [
                 'user_id' => $user->id,
                 'name' => $data['name'],
+                'display_name' => $data['name'],
                 'nida' => $nida,
                 'phone' => $phone,
                 'password' => $data['password'],
@@ -200,6 +210,7 @@ class TechnicianApiController extends Controller
                 'nida_id_image' => $nidaIdImage,
                 'face_image' => $faceImage,
                 'registration_review_status' => 'pending',
+                'verification_status' => 'PENDING',
                 'registration_review_note' => null,
                 'registration_reviewed_at' => null,
                 'registration_reviewed_by' => null,
@@ -212,8 +223,15 @@ class TechnicianApiController extends Controller
                 'registration_payment_requested_at' => null,
                 'latitude' => $latitude,
                 'longitude' => $longitude,
+                'service_radius_km' => 15,
+                'base_latitude' => $latitude,
+                'base_longitude' => $longitude,
+                'current_latitude' => $latitude,
+                'current_longitude' => $longitude,
                 'available' => false,
+                'availability_status' => 'OFFLINE',
                 'last_seen_at' => now(),
+                'last_location_at' => now(),
             ];
             if (Schema::hasColumn('technicians', 'client_requests_blocked')) {
                 $technicianAttributes['client_requests_blocked'] = false;
@@ -817,7 +835,7 @@ class TechnicianApiController extends Controller
             'minRating' => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        $query = Technician::query();
+        $query = Technician::query()->with('services');
         if (Schema::hasColumn('technicians', 'registration_review_status')) {
             $query->where('registration_review_status', 'approved');
         }
@@ -844,13 +862,48 @@ class TechnicianApiController extends Controller
         $lon = isset($data['lon']) ? (float) $data['lon'] : null;
         $maxDistance = isset($data['maxDistanceKm']) ? (float) $data['maxDistanceKm'] : null;
 
-        $technicians = $query->get()
-            ->filter(fn (Technician $row) => $skill === '' || $this->skillMatches($row, $skill))
-            ->map(fn (Technician $row) => ['model' => $row, 'distance' => $this->distanceKm($lat, $lon, $row->latitude, $row->longitude)])
-            ->filter(fn ($row) => $maxDistance === null || $row['distance'] === null || $row['distance'] <= $maxDistance)
-            ->sortBy(fn ($row) => $row['distance'] ?? PHP_FLOAT_MAX)
-            ->values()
-            ->map(fn ($row) => $this->technicianDto($row['model'], $row['distance']));
+        if ($skill !== '') {
+            $query->where(function ($query) use ($skill): void {
+                $query->where('skills', 'like', '%'.$skill.'%')
+                    ->orWhereHas('services', function ($serviceQuery) use ($skill): void {
+                        $serviceQuery->where('services.name', 'like', '%'.$skill.'%')
+                            ->orWhere('services.name_sw', 'like', '%'.$skill.'%');
+                    });
+            });
+        }
+
+        $distanceScore = null;
+        if ($lat !== null && $lon !== null) {
+            $latExpr = Schema::hasColumn('technicians', 'current_latitude')
+                ? '(COALESCE(technicians.current_latitude, technicians.latitude, technicians.base_latitude) + 0.0)'
+                : '(technicians.latitude + 0.0)';
+            $lonExpr = Schema::hasColumn('technicians', 'current_longitude')
+                ? '(COALESCE(technicians.current_longitude, technicians.longitude, technicians.base_longitude) + 0.0)'
+                : '(technicians.longitude + 0.0)';
+            $lonKm = max(abs(cos(deg2rad($lat)) * 111.32), 1.0);
+            $distanceScore = "((({$latExpr} - ?) * 111.32) * (({$latExpr} - ?) * 111.32)) + ((({$lonExpr} - ?) * ?) * (({$lonExpr} - ?) * ?))";
+            $bindings = [$lat, $lat, $lon, $lonKm, $lon, $lonKm];
+            $query->select('technicians.*')->selectRaw("{$distanceScore} as distance_score", $bindings);
+            if ($maxDistance !== null) {
+                $latDelta = $maxDistance / 111.32;
+                $lonDelta = $maxDistance / $lonKm;
+                $query->whereRaw("{$latExpr} BETWEEN (? + 0.0) AND (? + 0.0)", [$lat - $latDelta, $lat + $latDelta])
+                    ->whereRaw("{$lonExpr} BETWEEN (? + 0.0) AND (? + 0.0)", [$lon - $lonDelta, $lon + $lonDelta])
+                    ->whereRaw("{$distanceScore} <= ?", [...$bindings, $maxDistance * $maxDistance]);
+            }
+            $query->orderBy('distance_score');
+        } else {
+            $query->orderByDesc('rating');
+        }
+
+        $technicians = $query->limit(100)->get()
+            ->map(function (Technician $row) use ($distanceScore, $lat, $lon) {
+                $distance = $distanceScore
+                    ? round(sqrt(max((float) $row->getAttribute('distance_score'), 0)), 2)
+                    : $this->distanceKm($lat, $lon, $row->latitude, $row->longitude);
+
+                return $this->technicianDto($row, $distance);
+            });
 
         return response()->json($technicians);
     }
@@ -972,9 +1025,13 @@ class TechnicianApiController extends Controller
         $technician->update([
             'latitude' => (float) $data['lat'],
             'longitude' => (float) $data['lon'],
+            'current_latitude' => (float) $data['lat'],
+            'current_longitude' => (float) $data['lon'],
             'available' => $available,
+            'availability_status' => $available ? 'ONLINE' : 'OFFLINE',
             'device_token' => $data['token'] ?? $data['deviceToken'] ?? $technician->device_token,
             'last_seen_at' => now(),
+            'last_location_at' => now(),
         ]);
 
         if ($technician->user) {
@@ -1010,7 +1067,11 @@ class TechnicianApiController extends Controller
             ], 403);
         }
 
-        $technician->update(['available' => (bool) $data['available'], 'last_seen_at' => now()]);
+        $technician->update([
+            'available' => (bool) $data['available'],
+            'availability_status' => (bool) $data['available'] ? 'ONLINE' : 'OFFLINE',
+            'last_seen_at' => now(),
+        ]);
         $this->audit($request, 'technician.availability_updated', [
             'actor_role' => 'technician',
             'actor_user_id' => $technician->user_id,
@@ -1428,10 +1489,30 @@ class TechnicianApiController extends Controller
             $query->where('client_requests_blocked', false);
         }
 
+        $needle = strtolower(trim($skill));
+        if ($needle !== '') {
+            $query->where(function ($query) use ($needle): void {
+                $query->where('skills', 'like', '%'.$needle.'%')
+                    ->orWhereHas('services', function ($serviceQuery) use ($needle): void {
+                        $serviceQuery->where('services.name', 'like', '%'.$needle.'%')
+                            ->orWhere('services.name_sw', 'like', '%'.$needle.'%');
+                    });
+            });
+        }
+
+        $latExpr = Schema::hasColumn('technicians', 'current_latitude')
+            ? '(COALESCE(technicians.current_latitude, technicians.latitude, technicians.base_latitude) + 0.0)'
+            : '(technicians.latitude + 0.0)';
+        $lonExpr = Schema::hasColumn('technicians', 'current_longitude')
+            ? '(COALESCE(technicians.current_longitude, technicians.longitude, technicians.base_longitude) + 0.0)'
+            : '(technicians.longitude + 0.0)';
+        $lonKm = max(abs(cos(deg2rad($lat)) * 111.32), 1.0);
+        $distanceScore = "((({$latExpr} - ?) * 111.32) * (({$latExpr} - ?) * 111.32)) + ((({$lonExpr} - ?) * ?) * (({$lonExpr} - ?) * ?))";
+
         return $query
-            ->get()
-            ->filter(fn (Technician $technician) => $this->skillMatches($technician, $skill))
-            ->sortBy(fn (Technician $technician) => $this->distanceKm($lat, $lon, $technician->latitude, $technician->longitude) ?? PHP_FLOAT_MAX)
+            ->select('technicians.*')
+            ->selectRaw("{$distanceScore} as distance_score", [$lat, $lat, $lon, $lonKm, $lon, $lonKm])
+            ->orderBy('distance_score')
             ->first();
     }
 
@@ -1508,9 +1589,14 @@ class TechnicianApiController extends Controller
             'image' => $technician->image ?? '',
             'skills' => $technician->skills ?? [],
             'available' => (bool) $technician->available,
+            'availabilityStatus' => $technician->availability_status ?? ((bool) $technician->available ? 'ONLINE' : 'OFFLINE'),
+            'verificationStatus' => $technician->verification_status ?? (($technician->registration_review_status ?? 'approved') === 'approved' ? 'APPROVED' : 'PENDING'),
             'clientRequestsBlocked' => $this->technicianClientRequestsBlocked($technician),
             'clientRequestsBlockedReason' => $technician->client_requests_blocked_reason ?? '',
-            'rating' => (float) $technician->rating,
+            'rating' => (float) ($technician->average_rating ?: $technician->rating),
+            'ratingsCount' => (int) ($technician->ratings_count ?? 0),
+            'completedJobs' => (int) ($technician->completed_jobs_count ?? 0),
+            'serviceRadiusKm' => (int) ($technician->service_radius_km ?? 15),
             'location' => ['latitude' => $technician->latitude, 'longitude' => $technician->longitude],
             'distance' => $distance === null ? null : round($distance, 2),
             'registrationReview' => $this->registrationReviewDto($technician),

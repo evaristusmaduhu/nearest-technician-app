@@ -1,10 +1,39 @@
 <?php
 
+use App\Http\Controllers\Api\MarketplaceApiController;
 use App\Http\Controllers\Api\TechnicianApiController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', [TechnicianApiController::class, 'health']);
 Route::get('/portal/overview', [TechnicianApiController::class, 'portalOverview']);
+
+Route::get('/mobile/config', [MarketplaceApiController::class, 'mobileConfig']);
+Route::get('/categories', [MarketplaceApiController::class, 'categories']);
+Route::get('/services', [MarketplaceApiController::class, 'services']);
+Route::get('/fundis/nearby', [MarketplaceApiController::class, 'nearbyFundis']);
+Route::get('/fundis/{technician}/leads', [MarketplaceApiController::class, 'fundiLeads']);
+Route::get('/fundis/{technician}', [MarketplaceApiController::class, 'showFundi']);
+Route::get('/service-requests', [MarketplaceApiController::class, 'serviceRequests']);
+Route::post('/service-requests', [MarketplaceApiController::class, 'createServiceRequest']);
+Route::get('/service-requests/{serviceRequest}', [MarketplaceApiController::class, 'showServiceRequest']);
+Route::post('/service-requests/{serviceRequest}/attachments', [MarketplaceApiController::class, 'uploadRequestAttachments']);
+Route::get('/service-requests/{serviceRequest}/quotes', [MarketplaceApiController::class, 'listQuotes']);
+Route::post('/service-requests/{serviceRequest}/quotes', [MarketplaceApiController::class, 'submitQuote']);
+Route::post('/quotes/{quote}/accept', [MarketplaceApiController::class, 'acceptQuote']);
+Route::patch('/jobs/{serviceRequest}/status', [MarketplaceApiController::class, 'updateJobStatus']);
+Route::get('/conversations', [MarketplaceApiController::class, 'conversations']);
+Route::get('/conversations/{conversation}/messages', [MarketplaceApiController::class, 'messages']);
+Route::post('/conversations/{conversation}/messages', [MarketplaceApiController::class, 'sendMessage']);
+Route::post('/reviews', [MarketplaceApiController::class, 'createReview']);
+Route::get('/favorites', [MarketplaceApiController::class, 'favorites']);
+Route::post('/favorites', [MarketplaceApiController::class, 'storeFavorite']);
+Route::delete('/favorites/{technician}', [MarketplaceApiController::class, 'destroyFavorite']);
+Route::post('/disputes', [MarketplaceApiController::class, 'createDispute']);
+Route::post('/payments', [MarketplaceApiController::class, 'initiatePayment']);
+Route::post('/payments/callback', [MarketplaceApiController::class, 'paymentCallback']);
+Route::get('/payments', [MarketplaceApiController::class, 'payments']);
+Route::get('/payments/{payment}', [MarketplaceApiController::class, 'showPayment']);
+Route::get('/notifications', [MarketplaceApiController::class, 'notifications']);
 
 Route::post('/register', [TechnicianApiController::class, 'register']);
 Route::post('/login', [TechnicianApiController::class, 'login']);

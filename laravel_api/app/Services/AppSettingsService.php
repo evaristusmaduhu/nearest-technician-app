@@ -9,11 +9,23 @@ use Throwable;
 class AppSettingsService
 {
     public const TECHNICIAN_REGISTRATION_FEE = 'technician_registration_fee';
+
     public const SMS_PROVIDER = 'sms_provider';
+
+    public const DEFAULT_SEARCH_RADIUS_KM = 'default_search_radius_km';
+
+    public const MAXIMUM_SEARCH_RADIUS_KM = 'maximum_search_radius_km';
+
+    public const PLATFORM_CURRENCY = 'platform_currency';
+
     public const MIN_TECHNICIAN_REGISTRATION_FEE = 5000;
+
     public const SMS_PROVIDER_FIREBASE = 'firebase';
+
     public const SMS_PROVIDER_BEEM = 'beem_africa';
+
     public const SMS_PROVIDER_INFOBIP = 'infobip';
+
     public const SMS_PROVIDERS = [
         self::SMS_PROVIDER_FIREBASE,
         self::SMS_PROVIDER_BEEM,
@@ -63,6 +75,23 @@ class AppSettingsService
         return in_array($provider, self::SMS_PROVIDERS, true)
             ? $provider
             : self::SMS_PROVIDER_FIREBASE;
+    }
+
+    public function defaultSearchRadiusKm(): float
+    {
+        return max(1, (float) $this->integer(self::DEFAULT_SEARCH_RADIUS_KM, 5));
+    }
+
+    public function maximumSearchRadiusKm(): float
+    {
+        return max($this->defaultSearchRadiusKm(), (float) $this->integer(self::MAXIMUM_SEARCH_RADIUS_KM, 20));
+    }
+
+    public function platformCurrency(): string
+    {
+        $currency = strtoupper($this->string(self::PLATFORM_CURRENCY, (string) config('services.clickpesa.currency', 'TZS')));
+
+        return preg_match('/^[A-Z]{3}$/', $currency) ? $currency : 'TZS';
     }
 
     public function setSmsProvider(string $provider): string

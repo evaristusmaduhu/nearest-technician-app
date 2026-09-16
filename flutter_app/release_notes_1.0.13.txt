@@ -1,0 +1,6 @@
+What's new in 1.0.13
+
+- Raised the iOS deployment target to support the current Google ML Kit dependencies.
+- Fixed iOS 26 Apple Silicon simulator launch compatibility for Google ML Kit.
+- Refreshed iOS CocoaPods integration for ML Kit, permissions, and Firebase-related native dependencies.
+- Prepared a new Android release build with version code 15 for Play Console upload.

@@ -1,71 +1,54 @@
-Nearest Technician App - Final
-=============================
+# Fundi / Nearest Technician Marketplace
 
-This package includes:
-- flutter_app/: Flutter client (uses Firebase for push). firebase_options.dart includes projectId 'nearest-technician-app' but still contains placeholders.
-- server/: Node.js backend (uses local MongoDB at mongodb://localhost:27017/technician_app)
-- laravel_api/: Laravel API backend using MySQL. This is now the default API target for the app and portal.
+This repository contains the Laravel marketplace API and the existing Flutter mobile application for the Fundi / Nearest Technician product. The current upgrade path keeps the original Flutter app and makes it consume the Laravel backend as the source of truth for categories, matching, requests, quotes, job status, payments, reviews, notifications, and Fundi availability.
 
-Important: some sensitive credentials cannot be included for security reasons (API keys, service account JSON).
-You must perform a couple of final steps before running.
+Primary paths:
 
-1) Laravel API setup (MySQL)
-----------------------------
+- `flutter_app/` - Flutter mobile client for customers and Fundis.
+- `laravel_api/` - Laravel REST API and marketplace workflow logic.
+- `portal/` - lightweight operational portal assets.
+- `server/` - legacy Node prototype, retained for reference only.
+
+Mobile delivery docs:
+
+- [MOBILE_ARCHITECTURE.md](MOBILE_ARCHITECTURE.md)
+- [API_INTEGRATION.md](API_INTEGRATION.md)
+- [FIREBASE_SETUP.md](FIREBASE_SETUP.md)
+- [ANDROID_RELEASE.md](ANDROID_RELEASE.md)
+- [TESTING.md](TESTING.md)
+
+Existing backend/support docs:
+
+- [ARCHITECTURE.md](ARCHITECTURE.md)
+- [API.md](API.md)
+- [MARKETPLACE_RULES.md](MARKETPLACE_RULES.md)
+- [PAYMENTS.md](PAYMENTS.md)
+- [FIREBASE.md](FIREBASE.md)
+- [MAPS.md](MAPS.md)
+- [CPANEL_INSTALL.md](CPANEL_INSTALL.md)
+
+Local setup:
+
+```bash
 cd laravel_api
 cp .env.example .env
 composer install
 php artisan key:generate
 php artisan migrate --seed
 php artisan serve --host=0.0.0.0 --port=8000
+```
 
-The Flutter app, API, web portal, and password reset pages default to https://nt.vigourtech.net.
-
-2) Optional Node API setup (local MongoDB)
------------------------------------------
-cd server
-npm install
-# seed the DB (creates dummy technician)
-npm run seed
-# start server
-npm start
-
-Server will connect to MongoDB at mongodb://localhost:27017/technician_app by default.
-
-3) Firebase (Flutter client)
-----------------------------
-The Flutter app's firebase_options.dart contains the projectId you provided but still requires real API keys.
-Install FlutterFire CLI and generate the config:
-
-# install flutterfire CLI
-dart pub global activate flutterfire_cli
-export PATH="$PATH:$HOME/.pub-cache/bin"
-
-# inside flutter_app
-cd flutter_app
-flutterfire configure --project nearest-technician-app
-
-This will overwrite lib/firebase_options.dart with real values.
-
-4) Push notifications
----------------------
-If you want the server to send FCM pushes, download your Firebase service account JSON:
-- Firebase Console -> Project Settings -> Service Accounts -> Generate new private key
-Place the file as server/serviceAccountKey.json
-
-For Laravel, set FCM_SERVER_KEY in laravel_api/.env. If it is empty, the API still works and returns pushed=false on request/response actions.
-
-5) Run the app
---------------
-# Flutter
+```bash
 cd flutter_app
 flutter pub get
-flutter run
+flutter run --dart-define=SERVER_URL=http://127.0.0.1:8000
+```
 
-# Test APIs (examples)
-curl https://nt.vigourtech.net/api/health
-curl "https://nt.vigourtech.net/api/technicians/search?skill=Electrical&lat=-6.8&lon=39.2"
+Production mobile builds should pass an explicit production API URL:
 
-Notes:
-- The Flutter app registers device tokens with the server when a user registers as technician.
-- The seeded technician has empty deviceToken initially; register a technician from the app to populate it.
-- I cannot include API keys or service account JSON for your Firebase project for security reasons. You must run `flutterfire configure` and add the service account JSON yourself.
+```bash
+cd flutter_app
+flutter build appbundle --release --dart-define=SERVER_URL=https://nt.vigourtech.net
+```
+
+Do not commit Firebase service account JSON, Android keystores, signing passwords, payment credentials, OTP provider credentials, or production API secrets.

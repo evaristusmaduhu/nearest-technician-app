@@ -4,8 +4,8 @@ import 'l10n/app_localizations.dart';
 import 'services/update_check_service.dart';
 import 'services/fcm_service.dart';
 import 'services/firebase_client.dart';
+import 'features/marketplace/marketplace_home_page.dart';
 import 'widgets/register_page.dart';
-import 'widgets/home_page.dart';
 import 'package:upgrader/upgrader.dart';
 
 void main() async {
@@ -129,7 +129,7 @@ class _MyAppState extends State<MyApp> {
                   : null,
               onLocaleChanged: _setLocale,
               onRegistered: (session) => setState(() => _session = session))
-          : HomePage(
+          : MarketplaceHomePage(
               initialNotification: widget.initialNotification,
               locale: _locale,
               onLocaleChanged: _setLocale,

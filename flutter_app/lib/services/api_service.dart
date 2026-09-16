@@ -63,6 +63,17 @@ class ApiService {
     });
   }
 
+  Future<Map<String, dynamic>> mobileConfig() async {
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.get(
+        Uri.parse('$serverUrl/api/mobile/config'),
+        headers: _headers,
+      ));
+      return _unwrapData(body);
+    });
+  }
+
   Future<Map<String, dynamic>> verifyEmail(
       {required String email, required String code}) async {
     return _withNetworkErrors(() async {
@@ -135,6 +146,391 @@ class ApiService {
       final client = await _client;
       final body = await _decodeAny(await client.get(uri));
       return body is List ? body : [];
+    });
+  }
+
+  Future<Map<String, dynamic>> getMarketplaceCategories() async {
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.get(
+        Uri.parse('$serverUrl/api/categories'),
+        headers: _headers,
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> getMarketplaceServices({
+    String? query,
+    String? categoryId,
+  }) async {
+    final params = <String, String>{};
+    if (query != null && query.trim().isNotEmpty) params['q'] = query.trim();
+    if (categoryId != null && categoryId.isNotEmpty) {
+      params['categoryId'] = categoryId;
+    }
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.get(
+        Uri.parse('$serverUrl/api/services').replace(queryParameters: params),
+        headers: _headers,
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> nearbyFundis({
+    required String serviceId,
+    required double lat,
+    required double lon,
+    String? customerId,
+    String urgency = 'NORMAL',
+    double? radiusKm,
+  }) async {
+    final params = <String, String>{
+      'serviceId': serviceId,
+      'lat': '$lat',
+      'lon': '$lon',
+      'urgency': urgency,
+      if (customerId != null && customerId.isNotEmpty) 'customerId': customerId,
+      if (radiusKm != null) 'radiusKm': '$radiusKm',
+    };
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.get(
+        Uri.parse('$serverUrl/api/fundis/nearby')
+            .replace(queryParameters: params),
+        headers: _headers,
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> marketplaceRequests({
+    String? customerId,
+    String? fundiId,
+    String? status,
+    bool activeOnly = false,
+  }) async {
+    final params = <String, String>{
+      if (customerId != null && customerId.isNotEmpty) 'customerId': customerId,
+      if (fundiId != null && fundiId.isNotEmpty) 'fundiId': fundiId,
+      if (status != null && status.isNotEmpty) 'status': status,
+      if (activeOnly) 'activeOnly': 'true',
+    };
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.get(
+        Uri.parse('$serverUrl/api/service-requests')
+            .replace(queryParameters: params),
+        headers: _headers,
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> fundiLeads(String fundiId) async {
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.get(
+        Uri.parse('$serverUrl/api/fundis/$fundiId/leads'),
+        headers: _headers,
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> createMarketplaceRequest(
+      Map<String, dynamic> payload) async {
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.post(
+        Uri.parse('$serverUrl/api/service-requests'),
+        headers: _headers,
+        body: jsonEncode(payload),
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> uploadRequestAttachments({
+    required String requestId,
+    required String uploadedByRole,
+    String? userId,
+    String? fundiId,
+    required List<String> filePaths,
+  }) async {
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse('$serverUrl/api/service-requests/$requestId/attachments'),
+      );
+      request.headers['Accept'] = 'application/json';
+      request.fields['uploadedByRole'] = uploadedByRole;
+      if (userId != null && userId.isNotEmpty) {
+        request.fields['userId'] = userId;
+      }
+      if (fundiId != null && fundiId.isNotEmpty) {
+        request.fields['fundiId'] = fundiId;
+      }
+      for (final path in filePaths) {
+        request.files.add(await http.MultipartFile.fromPath(
+          'attachments[]',
+          path,
+        ));
+      }
+
+      final streamed = await client.send(request);
+      final body = await _decode(await http.Response.fromStream(streamed));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> getMarketplaceRequest(String requestId) async {
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.get(
+        Uri.parse('$serverUrl/api/service-requests/$requestId'),
+        headers: _headers,
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> marketplaceConversations({
+    String? userId,
+    String? fundiId,
+  }) async {
+    final params = <String, String>{
+      if (userId != null && userId.isNotEmpty) 'userId': userId,
+      if (fundiId != null && fundiId.isNotEmpty) 'fundiId': fundiId,
+    };
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.get(
+        Uri.parse('$serverUrl/api/conversations')
+            .replace(queryParameters: params),
+        headers: _headers,
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> marketplaceMessages(
+    String conversationId, {
+    String? userId,
+    String? fundiId,
+  }) async {
+    final params = <String, String>{
+      if (userId != null && userId.isNotEmpty) 'userId': userId,
+      if (fundiId != null && fundiId.isNotEmpty) 'fundiId': fundiId,
+    };
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.get(
+        Uri.parse('$serverUrl/api/conversations/$conversationId/messages')
+            .replace(queryParameters: params),
+        headers: _headers,
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> sendMarketplaceMessage(
+    String conversationId,
+    Map<String, dynamic> payload,
+  ) async {
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.post(
+        Uri.parse('$serverUrl/api/conversations/$conversationId/messages'),
+        headers: _headers,
+        body: jsonEncode(payload),
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> submitQuote(
+      String requestId, Map<String, dynamic> payload) async {
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.post(
+        Uri.parse('$serverUrl/api/service-requests/$requestId/quotes'),
+        headers: _headers,
+        body: jsonEncode(payload),
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> acceptQuote(
+      String quoteId, Map<String, dynamic> payload) async {
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.post(
+        Uri.parse('$serverUrl/api/quotes/$quoteId/accept'),
+        headers: _headers,
+        body: jsonEncode(payload),
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> updateJobStatus(
+      String requestId, Map<String, dynamic> payload) async {
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.patch(
+        Uri.parse('$serverUrl/api/jobs/$requestId/status'),
+        headers: _headers,
+        body: jsonEncode(payload),
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> favoriteFundis(String customerId) async {
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.get(
+        Uri.parse('$serverUrl/api/favorites')
+            .replace(queryParameters: {'customerId': customerId}),
+        headers: _headers,
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> saveFavoriteFundi({
+    required String customerId,
+    required String fundiId,
+  }) async {
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.post(
+        Uri.parse('$serverUrl/api/favorites'),
+        headers: _headers,
+        body: jsonEncode({
+          'customerId': customerId,
+          'fundiId': fundiId,
+        }),
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> removeFavoriteFundi({
+    required String customerId,
+    required String fundiId,
+  }) async {
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.delete(
+        Uri.parse('$serverUrl/api/favorites/$fundiId')
+            .replace(queryParameters: {'customerId': customerId}),
+        headers: _headers,
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> createReview(
+      Map<String, dynamic> payload) async {
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.post(
+        Uri.parse('$serverUrl/api/reviews'),
+        headers: _headers,
+        body: jsonEncode(payload),
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> createDispute(
+      Map<String, dynamic> payload) async {
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.post(
+        Uri.parse('$serverUrl/api/disputes'),
+        headers: _headers,
+        body: jsonEncode(payload),
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> initiatePayment(
+      Map<String, dynamic> payload) async {
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.post(
+        Uri.parse('$serverUrl/api/payments'),
+        headers: _headers,
+        body: jsonEncode(payload),
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> paymentStatus({
+    required String paymentId,
+    String? userId,
+    String? fundiId,
+  }) async {
+    final params = <String, String>{
+      if (userId != null && userId.isNotEmpty) 'userId': userId,
+      if (fundiId != null && fundiId.isNotEmpty) 'fundiId': fundiId,
+    };
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.get(
+        Uri.parse('$serverUrl/api/payments/$paymentId')
+            .replace(queryParameters: params),
+        headers: _headers,
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> paymentHistory({
+    String? userId,
+    String? fundiId,
+    String? purpose,
+    String? status,
+    String? payableType,
+    String? payableId,
+  }) async {
+    final params = <String, String>{
+      if (userId != null && userId.isNotEmpty) 'userId': userId,
+      if (fundiId != null && fundiId.isNotEmpty) 'fundiId': fundiId,
+      if (purpose != null && purpose.isNotEmpty) 'purpose': purpose,
+      if (status != null && status.isNotEmpty) 'status': status,
+      if (payableType != null && payableType.isNotEmpty)
+        'payableType': payableType,
+      if (payableId != null && payableId.isNotEmpty) 'payableId': payableId,
+    };
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.get(
+        Uri.parse('$serverUrl/api/payments').replace(queryParameters: params),
+        headers: _headers,
+      ));
+      return _unwrapData(body);
+    });
+  }
+
+  Future<Map<String, dynamic>> marketplaceNotifications(String userId) async {
+    return _withNetworkErrors(() async {
+      final client = await _client;
+      final body = await _decode(await client.get(
+        Uri.parse('$serverUrl/api/notifications')
+            .replace(queryParameters: {'userId': userId}),
+        headers: _headers,
+      ));
+      return _unwrapData(body);
     });
   }
 
@@ -334,6 +730,13 @@ class ApiService {
     } on FormatException {
       return null;
     }
+  }
+
+  Map<String, dynamic> _unwrapData(Map<String, dynamic> body) {
+    final data = body['data'];
+    if (data is Map<String, dynamic>) return data;
+    if (data is Map) return Map<String, dynamic>.from(data);
+    return body;
   }
 
   Future<T> _withNetworkErrors<T>(Future<T> Function() request) async {

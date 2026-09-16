@@ -19,7 +19,7 @@ class AppLocalizations {
 
   bool get isSwahili => locale.languageCode == 'sw';
 
-  String get appName => isSwahili ? 'Fundi Karibu' : 'Nearest Technician';
+  String get appName => 'Fundi Mkononi';
   String get client => isSwahili ? 'Mteja' : 'Client';
   String get technician => isSwahili ? 'Fundi' : 'Technician';
   String get welcomeBack => isSwahili ? 'Karibu tena' : 'Welcome back';

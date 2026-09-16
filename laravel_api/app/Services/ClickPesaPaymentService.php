@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Payment;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
@@ -10,9 +11,7 @@ use RuntimeException;
 
 class ClickPesaPaymentService
 {
-    public function __construct(private readonly AppSettingsService $settings)
-    {
-    }
+    public function __construct(private readonly AppSettingsService $settings) {}
 
     public function configured(): bool
     {
@@ -49,6 +48,37 @@ class ClickPesaPaymentService
         }
 
         return $response->json() ?? [];
+    }
+
+    public function initiateMarketplacePayment(Payment $payment, string $phoneNumber): array
+    {
+        if (! $this->configured()) {
+            throw new RuntimeException('ClickPesa credentials are not configured.');
+        }
+
+        if ($payment->amount <= 0) {
+            throw new RuntimeException('Payment amount must be greater than zero.');
+        }
+
+        $response = $this->client()
+            ->withHeader('Authorization', $this->authorizationToken())
+            ->post('/payments/initiate-ussd-push-request', [
+                'amount' => (string) $payment->amount,
+                'currency' => $payment->currency ?: config('services.clickpesa.currency', 'TZS'),
+                'orderReference' => $payment->reference,
+                'phoneNumber' => $this->normalizePhoneNumber($phoneNumber),
+            ]);
+
+        if ($response->failed()) {
+            throw new RuntimeException($response->json('message') ?: 'ClickPesa payment request failed.');
+        }
+
+        return $response->json() ?? [];
+    }
+
+    public function queryMarketplacePayment(Payment $payment): array
+    {
+        return $this->paymentStatus($payment->reference);
     }
 
     public function paymentStatus(string $orderReference): array
