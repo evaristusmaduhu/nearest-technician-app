@@ -20,6 +20,8 @@ class InitiatePaymentRequest extends FormRequest
             'fundiId' => ['nullable', 'integer', 'exists:technicians,id'],
             'fundi_id' => ['nullable', 'integer', 'exists:technicians,id'],
             'provider' => ['nullable', 'string', 'max:80'],
+            'idempotencyKey' => ['nullable', 'string', 'min:8', 'max:120'],
+            'idempotency_key' => ['nullable', 'string', 'min:8', 'max:120'],
             'purpose' => ['required', 'string', Rule::in(['SERVICE_PAYMENT', 'SUBSCRIPTION', 'LEAD_PACKAGE', 'PROMOTION', 'VERIFICATION_FEE'])],
             'payableType' => ['nullable', 'string', 'max:120'],
             'payable_type' => ['nullable', 'string', 'max:120'],
@@ -31,6 +33,10 @@ class InitiatePaymentRequest extends FormRequest
             'phone_number' => ['nullable', 'string', 'max:80'],
             'payerPhone' => ['nullable', 'string', 'max:80'],
             'payer_phone' => ['nullable', 'string', 'max:80'],
+            'paymentMethod' => ['nullable', 'string', Rule::in(['CARD', 'MOBILE_MONEY'])],
+            'network' => ['nullable', 'string', Rule::in(['VODAFONE', 'AIRTEL', 'TIGO', 'HALOPESA'])],
+            'customerEmail' => ['nullable', 'email', 'max:254'],
+            'customerName' => ['nullable', 'string', 'max:160'],
         ];
     }
 }

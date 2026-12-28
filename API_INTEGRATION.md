@@ -54,6 +54,8 @@ Laravel validation failures return HTTP 422 with an `errors` object. Flutter ext
 | Create review | `POST /api/reviews` | serviceRequestId, customerId, rating, optional category ratings/comment | `review`, `fundi` | ineligible job, duplicate review |
 | Notifications | `GET /api/notifications` | userId | `notifications[]` | validation |
 
+Marketplace service checkout can select `provider: central_billing`, plus `paymentMethod: CARD` or `MOBILE_MONEY`. Mobile money requests also send `network` (`VODAFONE`, `AIRTEL`, `TIGO`, or `HALOPESA`) and the customer's phone. Laravel sends the request server-to-server to `https://billing.vigourtech.net`; the mobile client never receives central provider credentials. Configure the billing API key and signed callback as described in [Central billing checkout](docs/central-billing-checkout.md).
+
 ## Status Rules
 
 Flutter must expose only backend-valid job actions:

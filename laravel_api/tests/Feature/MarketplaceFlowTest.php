@@ -318,6 +318,135 @@ class MarketplaceFlowTest extends TestCase
         ]);
     }
 
+    public function test_central_billing_checkout_is_idempotent_and_signed_events_settle_the_accepted_quote(): void
+    {
+        config([
+            'services.billing.base_url' => 'https://billing.vigourtech.net',
+            'services.billing.api_key' => 'test-central-api-key',
+            'services.billing.application_id' => 'FUNDI_MKONONI',
+            'services.billing.webhook_secret' => 'test-central-webhook-secret',
+            'services.billing.service_product_code' => 'SERVICE_PAYMENT',
+        ]);
+        Http::fake([
+            'billing.vigourtech.net/api/v1/checkout/sessions' => Http::response([
+                'id' => 'central-session-1',
+                'reference' => 'VIG-TEST-1',
+                'provider' => 'FLUTTERWAVE',
+                'paymentMethod' => 'CARD',
+                'status' => 'PENDING',
+                'checkoutUrl' => 'https://checkout.flutterwave.com/test-session',
+            ]),
+        ]);
+
+        $fixture = $this->marketplaceFixture();
+        $requestId = $this->createPipeLeakRequest($fixture)->json('data.request.id');
+        $quoteId = $this->submitQuote($requestId, $fixture['plumberB']->id, 25000)->json('data.quote.id');
+        $this->postJson("/api/quotes/{$quoteId}/accept", ['customerId' => $fixture['customer']->id])->assertOk();
+
+        $input = [
+            'userId' => $fixture['customer']->id,
+            'fundiId' => $fixture['plumberB']->id,
+            'provider' => 'central_billing',
+            'idempotencyKey' => 'nearest-test-checkout-1',
+            'paymentMethod' => 'CARD',
+            'customerEmail' => $fixture['customer']->email,
+            'purpose' => 'SERVICE_PAYMENT',
+            'payableType' => 'service_request',
+            'payableId' => $requestId,
+            'amount' => 1,
+            'currency' => 'TZS',
+        ];
+
+        $payment = $this->postJson('/api/payments', $input)
+            ->assertCreated()
+            ->assertJsonPath('data.payment.provider', 'central_billing')
+            ->assertJsonPath('data.payment.status', 'PENDING')
+            ->assertJsonPath('data.payment.checkoutUrl', 'https://checkout.flutterwave.com/test-session')
+            ->json('data.payment');
+
+        $this->postJson('/api/payments', $input)
+            ->assertCreated()
+            ->assertJsonPath('data.payment.id', $payment['id']);
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => $request->hasHeader('X-Api-Key', 'test-central-api-key')
+            && $request->hasHeader('Idempotency-Key', 'nearest_payment_'.$payment['id'])
+            && $request['amount'] === '25000.00');
+        $changedMethod = [...$input, 'idempotencyKey' => 'nearest-test-checkout-2', 'paymentMethod' => 'MOBILE_MONEY', 'network' => 'VODAFONE', 'phoneNumber' => '255700000001'];
+        $this->postJson('/api/payments', $changedMethod)->assertUnprocessable();
+        Http::assertSentCount(1);
+
+        $raw = json_encode([
+            'eventId' => 'central-event-1',
+            'eventType' => 'payment.succeeded',
+            'applicationId' => 'FUNDI_MKONONI',
+            'reference' => 'VIG-TEST-1',
+            'externalReference' => $payment['reference'],
+            'provider' => 'FLUTTERWAVE',
+            'status' => 'SUCCEEDED',
+            'currency' => 'TZS',
+            'amount' => '25000.00',
+        ], JSON_THROW_ON_ERROR);
+        $time = (string) now()->timestamp;
+        $signature = hash_hmac('sha256', $time.'.'.$raw, 'test-central-webhook-secret');
+
+        $this->call('POST', '/api/payments/central-billing/webhook', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_TIME' => $time,
+            'HTTP_X_SIGNATURE' => $signature,
+        ], $raw)->assertOk();
+
+        $this->getJson('/api/payments/'.$payment['id'].'?userId='.$fixture['customer']->id)
+            ->assertOk()
+            ->assertJsonPath('data.payment.status', 'PAID');
+        $this->assertDatabaseHas('service_requests', ['id' => $requestId, 'payment_status' => 'PAID']);
+
+        $this->call('POST', '/api/payments/central-billing/webhook', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_TIME' => $time,
+            'HTTP_X_SIGNATURE' => $signature,
+        ], $raw)->assertOk();
+        $this->assertDatabaseCount('payment_events', 1);
+
+        $refundRaw = json_encode([
+            'eventId' => 'central-event-refund',
+            'eventType' => 'payment.refunded',
+            'applicationId' => 'FUNDI_MKONONI',
+            'reference' => 'VIG-TEST-1',
+            'externalReference' => $payment['reference'],
+            'provider' => 'FLUTTERWAVE',
+            'status' => 'REFUNDED',
+            'currency' => 'TZS',
+            'amount' => '25000.00',
+        ], JSON_THROW_ON_ERROR);
+        $refundSignature = hash_hmac('sha256', $time.'.'.$refundRaw, 'test-central-webhook-secret');
+        $this->call('POST', '/api/payments/central-billing/webhook', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_TIME' => $time,
+            'HTTP_X_SIGNATURE' => $refundSignature,
+        ], $refundRaw)->assertOk();
+
+        $lateSuccessRaw = json_encode([
+            'eventId' => 'central-event-late-success',
+            'eventType' => 'payment.succeeded',
+            'applicationId' => 'FUNDI_MKONONI',
+            'reference' => 'VIG-TEST-1',
+            'externalReference' => $payment['reference'],
+            'provider' => 'FLUTTERWAVE',
+            'status' => 'SUCCEEDED',
+            'currency' => 'TZS',
+            'amount' => '25000.00',
+        ], JSON_THROW_ON_ERROR);
+        $lateSuccessSignature = hash_hmac('sha256', $time.'.'.$lateSuccessRaw, 'test-central-webhook-secret');
+        $this->call('POST', '/api/payments/central-billing/webhook', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_TIME' => $time,
+            'HTTP_X_SIGNATURE' => $lateSuccessSignature,
+        ], $lateSuccessRaw)->assertOk();
+        $this->getJson('/api/payments/'.$payment['id'].'?userId='.$fixture['customer']->id)
+            ->assertOk()
+            ->assertJsonPath('data.payment.status', 'REFUNDED');
+    }
+
     public function test_attachments_chat_favorites_and_service_payment_link(): void
     {
         Storage::fake('local');
