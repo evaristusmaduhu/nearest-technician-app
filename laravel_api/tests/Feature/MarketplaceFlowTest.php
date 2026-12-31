@@ -540,6 +540,87 @@ class MarketplaceFlowTest extends TestCase
         ]);
     }
 
+    public function test_central_billing_mobile_money_keeps_operator_phone_and_rejects_forged_or_mismatched_events(): void
+    {
+        config([
+            'services.billing.base_url' => 'https://billing.vigourtech.net',
+            'services.billing.api_key' => 'test-central-api-key',
+            'services.billing.application_id' => 'FUNDI_MKONONI',
+            'services.billing.webhook_secret' => 'test-central-webhook-secret',
+            'services.billing.service_product_code' => 'SERVICE_PAYMENT',
+        ]);
+        Http::fake([
+            'billing.vigourtech.net/api/v1/checkout/sessions' => Http::response([
+                'id' => 'central-mobile-session-1',
+                'reference' => 'VIG-MOBILE-1',
+                'provider' => 'FLUTTERWAVE',
+                'paymentMethod' => 'MOBILE_MONEY',
+                'network' => 'Tigo',
+                'status' => 'PROCESSING',
+            ]),
+        ]);
+
+        $fixture = $this->marketplaceFixture();
+        $requestId = $this->createPipeLeakRequest($fixture)->json('data.request.id');
+        $quoteId = $this->submitQuote($requestId, $fixture['plumberB']->id, 25000)->json('data.quote.id');
+        $this->postJson("/api/quotes/{$quoteId}/accept", ['customerId' => $fixture['customer']->id])->assertOk();
+
+        $payment = $this->postJson('/api/payments', [
+            'userId' => $fixture['customer']->id,
+            'provider' => 'central_billing',
+            'idempotencyKey' => 'nearest-mobile-checkout-1',
+            'paymentMethod' => 'MOBILE_MONEY',
+            'network' => 'TIGO',
+            'phoneNumber' => '0712345678',
+            'customerEmail' => $fixture['customer']->email,
+            'purpose' => 'SERVICE_PAYMENT',
+            'payableType' => 'service_request',
+            'payableId' => $requestId,
+            'amount' => 1,
+            'currency' => 'USD',
+        ])->assertCreated()
+            ->assertJsonPath('data.payment.status', 'PROCESSING')
+            ->assertJsonPath('data.payment.currency', 'TZS')
+            ->assertJsonPath('data.payment.network', 'Tigo')
+            ->json('data.payment');
+
+        Http::assertSent(fn ($request) => $request['paymentMethod'] === 'MOBILE_MONEY'
+            && $request['network'] === 'TIGO'
+            && $request['phoneNumber'] === '255712345678'
+            && $request['amount'] === '25000.00'
+            && $request['provider'] === 'AUTO');
+
+        $raw = json_encode([
+            'eventId' => 'central-mobile-forged',
+            'eventType' => 'payment.succeeded',
+            'applicationId' => 'FUNDI_MKONONI',
+            'reference' => 'VIG-MOBILE-1',
+            'externalReference' => $payment['reference'],
+            'provider' => 'FLUTTERWAVE',
+            'status' => 'SUCCEEDED',
+            'currency' => 'TZS',
+            'amount' => '1.00',
+        ], JSON_THROW_ON_ERROR);
+        $time = (string) now()->timestamp;
+
+        $this->call('POST', '/api/payments/central-billing/webhook', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_TIME' => $time,
+            'HTTP_X_SIGNATURE' => 'bad-signature',
+        ], $raw)->assertUnauthorized();
+
+        $signature = hash_hmac('sha256', $time.'.'.$raw, 'test-central-webhook-secret');
+        $this->call('POST', '/api/payments/central-billing/webhook', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_TIME' => $time,
+            'HTTP_X_SIGNATURE' => $signature,
+        ], $raw)->assertStatus(422);
+        $this->assertDatabaseHas('payments', [
+            'id' => $payment['id'],
+            'status' => 'PROCESSING',
+        ]);
+    }
+
     private function createPipeLeakRequest(array $fixture)
     {
         return $this->postJson('/api/service-requests', [
