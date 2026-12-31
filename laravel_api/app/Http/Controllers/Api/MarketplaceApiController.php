@@ -701,16 +701,44 @@ class MarketplaceApiController extends Controller
     public function initiatePayment(InitiatePaymentRequest $request): JsonResponse
     {
         try {
+            $provider = strtolower((string) $request->input('provider', 'clickpesa'));
+            $userId = (int) $this->input($request, 'userId', 'user_id');
+            $fundiId = $this->input($request, 'fundiId', 'fundi_id');
+            $payload = $request->validated();
+            if ($provider === 'central_billing') {
+                $customer = User::query()->findOrFail($userId);
+                $payload['customerEmail'] = $payload['customerEmail'] ?? $customer->email;
+                $payload['customerName'] = $payload['customerName'] ?? $customer->name;
+                $payload['phoneNumber'] = $payload['phoneNumber'] ?? $payload['phone_number'] ?? $payload['payerPhone'] ?? $payload['payer_phone'] ?? $customer->phone;
+
+                if (($payload['purpose'] ?? '') === 'SERVICE_PAYMENT') {
+                    $payableType = $this->input($request, 'payableType', 'payable_type');
+                    $payableId = (int) $this->input($request, 'payableId', 'payable_id');
+                    $serviceRequest = ServiceRequest::query()->with('acceptedQuote')->findOrFail($payableId);
+                    if ($payableType !== 'service_request' || (int) $serviceRequest->client_id !== $userId
+                        || ! $serviceRequest->acceptedQuote) {
+                        return $this->failure('The payment must match this customer’s accepted service quote.', 'PAYMENT_QUOTE_MISMATCH', 422);
+                    }
+                    if ($serviceRequest->payment_status === 'PAID') {
+                        return $this->failure('This service request is already paid.', 'PAYMENT_ALREADY_SETTLED', 409);
+                    }
+                    $fundiId = $serviceRequest->assigned_fundi_id;
+                    $payload['amount'] = (int) $serviceRequest->acceptedQuote->total_amount;
+                    $payload['currency'] = strtoupper((string) $serviceRequest->acceptedQuote->currency);
+                }
+            }
+
             $payment = $this->payments->initiate([
-                'user_id' => (int) $this->input($request, 'userId', 'user_id'),
-                'fundi_id' => $this->input($request, 'fundiId', 'fundi_id'),
-                'provider' => $request->input('provider', 'clickpesa'),
+                'user_id' => $userId,
+                'fundi_id' => $fundiId,
+                'provider' => $provider,
                 'purpose' => $request->input('purpose'),
                 'payable_type' => $this->input($request, 'payableType', 'payable_type'),
                 'payable_id' => $this->input($request, 'payableId', 'payable_id'),
-                'amount' => (int) $request->input('amount'),
-                'currency' => strtoupper((string) $request->input('currency', $this->settings->platformCurrency())),
-            ], $request->validated());
+                'amount' => (int) ($payload['amount'] ?? $request->input('amount')),
+                'currency' => strtoupper((string) ($payload['currency'] ?? $request->input('currency', $this->settings->platformCurrency()))),
+                'idempotency_key' => $this->input($request, 'idempotencyKey', 'idempotency_key'),
+            ], $payload);
         } catch (Throwable $exception) {
             return $this->failure($exception->getMessage(), 'PAYMENT_INITIATION_FAILED', 422);
         }
@@ -1203,6 +1231,10 @@ class MarketplaceApiController extends Controller
             'reference' => $payment->reference,
             'provider' => $payment->provider,
             'providerTransactionId' => $payment->provider_transaction_id,
+            'actualProvider' => $payment->provider_response['actualProvider'] ?? null,
+            'paymentMethod' => $payment->provider_response['paymentMethod'] ?? null,
+            'network' => $payment->provider_response['network'] ?? null,
+            'checkoutUrl' => $payment->provider_response['checkoutUrl'] ?? null,
             'purpose' => $payment->purpose,
             'payableType' => $payment->payable_type,
             'payableId' => $payment->payable_id,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/api_service.dart';
 import '../../services/fcm_service.dart';
@@ -338,7 +339,203 @@ class _MarketplaceHomePageState extends State<MarketplaceHomePage> {
     }, loading: true);
   }
 
-  Future<void> _startPayment(Map<String, dynamic> request) {
+  Future<Map<String, String>?> _choosePaymentDetails() async {
+    final emailCtrl =
+        TextEditingController(text: _user['email']?.toString() ?? '');
+    final phoneCtrl =
+        TextEditingController(text: _user['phone']?.toString() ?? '');
+    String method = 'CARD';
+    String network = 'VODAFONE';
+
+    final result = await showModalBottomSheet<Map<String, String>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              8,
+              20,
+              MediaQuery.of(context).viewInsets.bottom + 20,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _t('Choose payment method', 'Chagua njia ya malipo'),
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(_t(
+                    'Your payment is processed securely through Vigour Billing.',
+                    'Malipo yako yatasindikwa kwa usalama kupitia Vigour Billing.',
+                  )),
+                  const SizedBox(height: 16),
+                  SegmentedButton<String>(
+                    segments: [
+                      ButtonSegment(
+                        value: 'CARD',
+                        icon: const Icon(Icons.credit_card),
+                        label: Text(_t('Card', 'Kadi')),
+                      ),
+                      ButtonSegment(
+                        value: 'MOBILE_MONEY',
+                        icon: const Icon(Icons.phone_android),
+                        label: Text(_t('Mobile Money', 'Pesa kwa Simu')),
+                      ),
+                    ],
+                    selected: {method},
+                    onSelectionChanged: (values) => setSheetState(() {
+                      method = values.first;
+                    }),
+                  ),
+                  if (method == 'MOBILE_MONEY') ...[
+                    const SizedBox(height: 14),
+                    Text(
+                      _t('Select your operator', 'Chagua mtandao wako'),
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ('VODAFONE', 'Vodacom M-Pesa'),
+                        ('AIRTEL', 'Airtel Money'),
+                        ('TIGO', 'Mixx by Yas'),
+                        ('HALOPESA', 'HaloPesa'),
+                      ]
+                          .map((item) => ChoiceChip(
+                                label: Text(item.$2),
+                                selected: network == item.$1,
+                                onSelected: (_) =>
+                                    setSheetState(() => network = item.$1),
+                              ))
+                          .toList(),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: phoneCtrl,
+                      keyboardType: TextInputType.phone,
+                      decoration: InputDecoration(
+                        labelText: _t('Mobile number', 'Namba ya simu'),
+                        hintText: '2557XXXXXXXX',
+                        prefixIcon: const Icon(Icons.phone),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: emailCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: InputDecoration(
+                      labelText: _t(
+                          'Email for payment receipt', 'Barua pepe ya risiti'),
+                      prefixIcon: const Icon(Icons.email_outlined),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  FilledButton.icon(
+                    onPressed: () {
+                      final email = emailCtrl.text.trim();
+                      final phone = _normalizeTanzaniaPhone(phoneCtrl.text);
+                      if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                          .hasMatch(email)) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text(_t('Enter a valid email address.',
+                              'Weka barua pepe sahihi.')),
+                        ));
+                        return;
+                      }
+                      if (method == 'MOBILE_MONEY' && phone == null) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text(_t(
+                              'Enter a valid Tanzania mobile number.',
+                              'Weka namba sahihi ya Tanzania.')),
+                        ));
+                        return;
+                      }
+                      Navigator.of(sheetContext).pop({
+                        'paymentMethod': method,
+                        'network': network,
+                        'phoneNumber': phone ?? '',
+                        'customerEmail': email,
+                      });
+                    },
+                    icon: const Icon(Icons.lock_outline),
+                    label: Text(_t('Continue securely', 'Endelea kwa usalama')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    emailCtrl.dispose();
+    phoneCtrl.dispose();
+    return result;
+  }
+
+  String? _normalizeTanzaniaPhone(String value) {
+    var phone = value.replaceAll(RegExp(r'[\s()+-]'), '');
+    if (RegExp(r'^0[67]\d{8}$').hasMatch(phone)) {
+      phone = '255${phone.substring(1)}';
+    }
+    return RegExp(r'^255[67]\d{8}$').hasMatch(phone) ? phone : null;
+  }
+
+  String _paymentStatus(Map<String, dynamic> request) =>
+      (request['paymentStatus'] ?? 'UNPAID').toString().toUpperCase();
+
+  bool _paymentIsOpen(String status) =>
+      ['CREATED', 'PENDING', 'PROCESSING', 'UNKNOWN'].contains(status);
+
+  bool _paymentIsTerminal(String status) =>
+      ['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'].contains(status);
+
+  Future<void> _checkPaymentStatus(Map<String, dynamic> request) async {
+    final paymentId = request['paymentId']?.toString();
+    if (paymentId == null || paymentId.isEmpty) return;
+
+    await _run(() async {
+      final body = await _api.paymentStatus(
+        paymentId: paymentId,
+        userId: _userId,
+      );
+      final payment = body['payment'] is Map
+          ? Map<String, dynamic>.from(body['payment'] as Map)
+          : <String, dynamic>{};
+      final status = payment['status']?.toString().toUpperCase() ?? 'UNKNOWN';
+      _setStatus(_t(
+        'Payment status: $status.',
+        'Hali ya malipo: $status.',
+      ));
+      await _loadCustomerWork();
+    }, loading: true);
+  }
+
+  Future<void> _startPayment(Map<String, dynamic> request) async {
+    final currentStatus = _paymentStatus(request);
+    if (_paymentIsOpen(currentStatus)) {
+      await _checkPaymentStatus(request);
+      return;
+    }
+    if (_paymentIsTerminal(currentStatus)) {
+      _setStatus(_t(
+        'This payment is already $currentStatus.',
+        'Malipo haya tayari ni $currentStatus.',
+      ));
+      return;
+    }
+
     final quote = request['acceptedQuote'] is Map
         ? Map<String, dynamic>.from(request['acceptedQuote'] as Map)
         : <String, dynamic>{};
@@ -347,17 +544,24 @@ class _MarketplaceHomePageState extends State<MarketplaceHomePage> {
         'Payments are not enabled right now.',
         'Malipo hayajawashwa kwa sasa.',
       ));
-      return Future.value();
+      return;
     }
-    return _run(() async {
+
+    final selection = await _choosePaymentDetails();
+    if (selection == null) return;
+
+    await _run(() async {
       final body = await _api.initiatePayment({
         'userId': _userId,
         'fundiId': request['assignedFundiId'],
-        'provider': 'clickpesa',
-        'phoneNumber': _user['phone'],
+        'provider': 'central_billing',
+        'idempotencyKey':
+            'nt_payment_${request['id']}_${DateTime.now().microsecondsSinceEpoch}',
+        ...selection,
         'purpose': 'SERVICE_PAYMENT',
         'payableType': 'service_request',
         'payableId': request['id'],
+        // Laravel replaces this with the accepted quote amount server-side.
         'amount': quote['totalAmount'] ?? 1,
         'currency': quote['currency'] ?? 'TZS',
       });
@@ -372,13 +576,30 @@ class _MarketplaceHomePageState extends State<MarketplaceHomePage> {
           ? Map<String, dynamic>.from(latest['payment'] as Map)
           : payment;
       final paymentStatus = latestPayment['status']?.toString() ?? 'PENDING';
+      final checkoutUrl = latestPayment['checkoutUrl']?.toString() ??
+          payment['checkoutUrl']?.toString() ??
+          '';
+      if (checkoutUrl.isNotEmpty) {
+        final uri = Uri.tryParse(checkoutUrl);
+        final approved = uri != null &&
+            uri.scheme == 'https' &&
+            (uri.host == 'flutterwave.com' ||
+                uri.host.endsWith('.flutterwave.com'));
+        if (approved) {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        }
+      }
       _setStatus(_t(
         paymentStatus == 'PAID'
             ? 'Payment confirmed.'
-            : 'Payment started. Current status: $paymentStatus.',
+            : paymentStatus == 'UNKNOWN'
+                ? 'Payment status is unknown. Check the status before trying again.'
+                : 'Payment started. Current status: $paymentStatus.',
         paymentStatus == 'PAID'
             ? 'Malipo yamethibitishwa.'
-            : 'Malipo yameanza. Hali ya sasa: $paymentStatus.',
+            : paymentStatus == 'UNKNOWN'
+                ? 'Hali ya malipo haijulikani. Kagua hali kabla ya kujaribu tena.'
+                : 'Malipo yameanza. Hali ya sasa: $paymentStatus.',
       ));
       await _loadCustomerWork();
     }, loading: true);
@@ -937,6 +1158,14 @@ class _MarketplaceHomePageState extends State<MarketplaceHomePage> {
                   '${_t('Selected Fundi', 'Fundi Aliyechaguliwa')}: ${assignedFundi['name']}',
                 ),
               ),
+            if (!_isFundi && _paymentStatus(request) != 'UNPAID')
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  '${_t('Payment', 'Malipo')}: ${_paymentStatus(request)}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
             if (!_isFundi && quotes.isNotEmpty) ...[
               const Divider(height: 22),
               ...quotes.map((item) =>
@@ -1031,10 +1260,19 @@ class _MarketplaceHomePageState extends State<MarketplaceHomePage> {
             () => _createDispute(request)),
       if (request['acceptedQuoteId'] != null &&
           _paymentsEnabled &&
-          request['paymentStatus'] != 'PAID' &&
+          !_paymentIsTerminal(_paymentStatus(request)) &&
           !['COMPLETED', 'CANCELLED', 'DISPUTED'].contains(status))
-        _actionButton(Icons.payments_outlined, _t('Pay', 'Lipa'),
-            () => _startPayment(request)),
+        _actionButton(
+          _paymentIsOpen(_paymentStatus(request))
+              ? Icons.refresh_outlined
+              : Icons.payments_outlined,
+          _paymentIsOpen(_paymentStatus(request))
+              ? _t('Check payment', 'Kagua malipo')
+              : ['FAILED', 'EXPIRED'].contains(_paymentStatus(request))
+                  ? _t('Retry payment', 'Jaribu tena')
+                  : _t('Pay', 'Lipa'),
+          () => _startPayment(request),
+        ),
       if (status == 'COMPLETED')
         _actionButton(Icons.star_border, _t('Review', 'Tathmini'),
             () => _createReview(request)),

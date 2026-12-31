@@ -31,6 +31,7 @@ Route::delete('/favorites/{technician}', [MarketplaceApiController::class, 'dest
 Route::post('/disputes', [MarketplaceApiController::class, 'createDispute']);
 Route::post('/payments', [MarketplaceApiController::class, 'initiatePayment']);
 Route::post('/payments/callback', [MarketplaceApiController::class, 'paymentCallback']);
+Route::post('/payments/central-billing/webhook', \App\Http\Controllers\Api\CentralBillingWebhookController::class);
 Route::get('/payments', [MarketplaceApiController::class, 'payments']);
 Route::get('/payments/{payment}', [MarketplaceApiController::class, 'showPayment']);
 Route::get('/notifications', [MarketplaceApiController::class, 'notifications']);

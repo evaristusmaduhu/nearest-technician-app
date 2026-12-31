@@ -20,6 +20,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'status',
     'provider_response',
     'paid_at',
+    'idempotency_key',
+    'request_fingerprint',
 ])]
 class Payment extends Model
 {

@@ -82,4 +82,12 @@ return [
         'technician_registration_fee' => (int) env('CLICKPESA_TECHNICIAN_REGISTRATION_FEE', 5000),
     ],
 
+    'billing' => [
+        'base_url' => env('CENTRAL_BILLING_BASE_URL', 'https://billing.vigourtech.net'),
+        'api_key' => env('CENTRAL_BILLING_API_KEY'),
+        'application_id' => env('CENTRAL_BILLING_APPLICATION_ID', 'FUNDI_MKONONI'),
+        'webhook_secret' => env('CENTRAL_BILLING_WEBHOOK_SECRET'),
+        'service_product_code' => env('CENTRAL_BILLING_SERVICE_PRODUCT_CODE', 'SERVICE_PAYMENT'),
+    ],
+
 ];
